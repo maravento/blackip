@@ -132,8 +132,7 @@ cd "$script_dir" || { log "ERROR: cannot enter aipupdate path -abort"; exit 1; }
 lst_dir="$script_dir/../lst"
 allowip_file="$lst_dir/allowip.txt"
 acl_tmp="$allowip_file.tmp"
-sort_uniq="sort -t . -k 1,1n -k 2,2n -k 3,3n -k 4,4n -u"
-wget_opts='wget -q -c --no-check-certificate --retry-connrefused --timeout=10 --tries=4'
+wget_opts='wget -q --no-check-certificate --retry-connrefused --timeout=10 --tries=4'
 trap 'kill "${progress_pid:-}" 2>/dev/null; rm -f urls.txt out.txt progress.txt dnsplain.txt ianaok.txt aclnew.txt "$acl_tmp"; exit 130' INT TERM
 
 log "INFO: aipupdate start..."
@@ -202,6 +201,14 @@ if [ ! -s out.txt ]; then
     exit 1
 fi
 
+# download dns.txt
+if ! $wget_opts https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt -O "$lst_dir/dns.txt"; then
+    log "PARTIAL: https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt"
+    log "ERROR: dns.txt not available -abort"
+    exit 1
+fi
+log "SAVED: dns.txt"
+
 # Remove conflicts (iana.txt, dns.txt)
 for lst_file in "$lst_dir/iana.txt" "$lst_dir/dns.txt"; do
     if [ ! -s "$lst_file" ]; then
@@ -234,14 +241,8 @@ if [ ! -s aclnew.txt ]; then
     exit 1
 fi
 
-if ! $sort_uniq aclnew.txt > "$acl_tmp"; then
+if ! sort -u aclnew.txt > "$acl_tmp"; then
     log "ERROR: cannot sort new ACL -abort"
-    rm -f "$acl_tmp"
-    exit 1
-fi
-
-if ! sort -u "$acl_tmp" -o "$acl_tmp"; then
-    log "ERROR: cannot deduplicate new ACL -abort"
     rm -f "$acl_tmp"
     exit 1
 fi

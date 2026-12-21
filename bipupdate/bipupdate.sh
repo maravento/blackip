@@ -61,7 +61,7 @@ package_installed() {
 }
 
 # dependencies
-for dep_pkg in wget git curl tar unzip zip gzip idn2 grepcidr python3 bind9-host findutils grep sed coreutils util-linux sudo iproute2 libc-bin; do
+for dep_pkg in wget git curl tar unzip zip gzip idn2 grepcidr python3 python3-requests bind9-host findutils grep sed coreutils util-linux sudo iproute2 libc-bin; do
     if ! package_installed "$dep_pkg"; then
         log "ERROR: dependency '$dep_pkg' is not installed -abort"
         exit 1
@@ -177,7 +177,7 @@ check_squid_status() {
             log "ERROR: squid failed to start -abort"
             exit 1
         fi
-        log "INFO: squid was not active, started -fixed"
+        log "INFO: squid was not active, started -up"
     fi
 }
 
@@ -193,7 +193,7 @@ repo_dir="$script_dir/bipupdate"
 # validation - one variable per thing validated; use directly with =~
 UH_IPV4='^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])$'
 sort_uniq="sort -t . -k 1,1n -k 2,2n -k 3,3n -k 4,4n -u"
-wget_opts="wget -q -c --no-check-certificate --retry-connrefused --timeout=10 --tries=4"
+wget_opts="wget -q --no-check-certificate --retry-connrefused --timeout=10 --tries=4"
 trap 'kill "${progress_pid:-}" 2>/dev/null; rm -f blackip_preview.txt blackip_tmp.txt cleanip.txt outip.txt sqerror.txt; exit 130' INT TERM
 # path_to_lst (Change it to the directory of your preference)
 acl_dir="/etc/squid/acl"
@@ -260,6 +260,7 @@ if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
     fi
 
     # download blackip
+    rm -f gitfolder.py
     if ! $wget_opts https://raw.githubusercontent.com/maravento/vault/master/scripts/python/gitfolder.py -O gitfolder.py; then
         log "PARTIAL: https://raw.githubusercontent.com/maravento/vault/master/scripts/python/gitfolder.py"
         log "ERROR: gitfolder.py not available -abort"
@@ -298,11 +299,16 @@ if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
             *)   log "HTTP_ERROR: $http_code $source_url"; return 1 ;;
         esac
 
-        if $wget_opts "$source_url" -O - 2>/dev/null | grep -E -o "([0-9]{1,3}\.){3}[0-9]{1,3}" | sort -u >> capture.txt; then
-            log "SAVED: $source_label"
-        else
+        $wget_opts "$source_url" -O - 2>/dev/null | grep -E -o "([0-9]{1,3}\.){3}[0-9]{1,3}" | sort -u >> capture.txt
+        pipe_status=("${PIPESTATUS[@]}")
+        if [ "${pipe_status[0]}" -ne 0 ] || [ "${pipe_status[1]}" -gt 1 ] ||
+            [ "${pipe_status[2]}" -ne 0 ]; then
             log "PARTIAL: $source_url"
             return 1
+        fi
+        log "SAVED: $source_label"
+        if [ "${pipe_status[1]}" -eq 1 ]; then
+            log "WARNING: 0 IPs in $source_label -alert"
         fi
     }
     blips 'https://blocklist.greensnow.co/greensnow.txt' && sleep 1
@@ -679,6 +685,14 @@ if [ "${pipe_status[0]}" -ne 0 ] || [ "${pipe_status[1]}" -gt 1 ] ||
     log "ERROR: cannot normalize outip.txt -abort"
     exit 1
 fi
+# download dns.txt
+if ! $wget_opts https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt -O lst/dns.txt; then
+    log "PARTIAL: https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt"
+    log "ERROR: dns.txt not available -abort"
+    exit 1
+fi
+log "SAVED: dns.txt"
+
 # remove conflicts (iana.txt, dns.txt)
 dns_filter="$(mktemp)" || {
     log "ERROR: cannot create dns.txt filter -abort"
