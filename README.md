@@ -373,10 +373,10 @@ http_access deny direct_ipv6
 ### Dependencies (for `bipupdate.sh`)
 
 - Python 3.x, Bash 5.x
-- `wget`, `git`, `curl`, `tar`, `unzip`, `zip`, `gzip`, `idn2`, `grepcidr`, `squid` (or `squid-openssl`), `python3`, `python3-requests`, `bind9-host`, `findutils`, `grep`, `sed`, `coreutils`, `util-linux`, `sudo`, `iproute2`, `libc-bin`
+- `wget`, `git`, `curl`, `tar`, `unzip`, `zip`, `gzip`, `idn2`, `grepcidr`, `squid` (or `squid-openssl`), `python3`, `bind9-host`, `findutils`, `grep`, `sed`, `coreutils`, `util-linux`, `sudo`, `iproute2`, `libc-bin`
 
 ```bash
-apt install -y wget git curl tar unzip zip gzip idn2 grepcidr squid python3 python3-requests bind9-host findutils grep sed coreutils util-linux sudo iproute2 libc-bin
+apt install -y wget git curl tar unzip zip gzip idn2 grepcidr squid python3 bind9-host findutils grep sed coreutils util-linux sudo iproute2 libc-bin
 ```
 
 #### Bash Update
@@ -393,7 +393,7 @@ apt install -y wget git curl tar unzip zip gzip idn2 grepcidr squid python3 pyth
 </table>
 
 ```bash
-wget -q -N https://raw.githubusercontent.com/maravento/blackip/master/bipupdate/bipupdate.sh && chmod +x bipupdate.sh && ./bipupdate.sh
+git clone --depth=1 https://github.com/maravento/blackip.git && cd blackip/bipupdate && bash bipupdate.sh
 ```
 
 #### IPDeny Country Zones (Optional)
@@ -534,9 +534,9 @@ git clone --depth 1 https://github.com/maravento/blackip.git
 bash blackip/bipupdate/tools/aipupdate.sh
 ```
 
-> `aipupdate.sh` downloads `dns.txt` from `vault/acl` and aborts if the download fails. It reads `iana.txt` and writes `allowip.txt` in `bipupdate/lst`, so it runs from `bipupdate/tools` inside a copy of the repository. Domain resolution uses `host -t a`, provided by `bind9-host`.
+> `aipupdate.sh` downloads `dns.txt` from `vault/acl` and aborts if the download fails. It reads `iana.txt` and writes `allowip.txt` in `bipupdate/lst`, so it runs from `bipupdate/tools` inside a copy of the repository. If the clone already exists, skip `git clone`. `bipupdate.sh` applies the new `allowip.txt` when it runs afterwards from the same clone. Domain resolution uses `host -t a`, provided by `bind9-host`.
 >
-> `aipupdate.sh` descarga `dns.txt` desde `vault/acl` y aborta si la descarga falla. Lee `iana.txt` y escribe `allowip.txt` en `bipupdate/lst`, así que se ejecuta desde `bipupdate/tools` dentro de una copia del repositorio. La resolución de dominios usa `host -t a`, del paquete `bind9-host`.
+> `aipupdate.sh` descarga `dns.txt` desde `vault/acl` y aborta si la descarga falla. Lee `iana.txt` y escribe `allowip.txt` en `bipupdate/lst`, así que se ejecuta desde `bipupdate/tools` dentro de una copia del repositorio. Si el clon ya existe, se omite `git clone`. `bipupdate.sh` aplica el nuevo `allowip.txt` cuando se ejecuta después desde el mismo clon. La resolución de dominios usa `host -t a`, del paquete `bind9-host`.
 
 ## SOURCES
 

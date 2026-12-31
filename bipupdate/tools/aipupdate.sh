@@ -148,7 +148,7 @@ intacls() {
         2*|405) ;;
         000) log "TIMEOUT: $source_url"; return 1 ;;
         5*)  log "BUSY: $http_code $source_url"; return 1 ;;
-        404|410)   log "BROKEN: $source_url"; return 1 ;;
+        404|410)   log "BROKEN: $http_code $source_url"; return 1 ;;
         *)   log "HTTP_ERROR: $http_code $source_url"; return 1 ;;
     esac
     if ! $wget_opts "$source_url" -O - | sed '/^$/d; /#/d' | sed 's:^\.::' | sort -u > urls.txt; then

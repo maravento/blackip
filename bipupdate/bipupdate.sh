@@ -61,7 +61,7 @@ package_installed() {
 }
 
 # dependencies
-for dep_pkg in wget git curl tar unzip zip gzip idn2 grepcidr python3 python3-requests bind9-host findutils grep sed coreutils util-linux sudo iproute2 libc-bin; do
+for dep_pkg in wget git curl tar unzip zip gzip idn2 grepcidr python3 bind9-host findutils grep sed coreutils util-linux sudo iproute2 libc-bin; do
     if ! package_installed "$dep_pkg"; then
         log "ERROR: dependency '$dep_pkg' is not installed -abort"
         exit 1
@@ -189,7 +189,7 @@ check_squid_status
 # ------------------------------------------------------------------------------
 
 cd "$script_dir" || { log "ERROR: cannot enter bipupdate path -abort"; exit 1; }
-repo_dir="$script_dir/bipupdate"
+repo_dir="$script_dir/tmp"
 # validation - one variable per thing validated; use directly with =~
 UH_IPV4='^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])$'
 sort_uniq="sort -t . -k 1,1n -k 2,2n -k 3,3n -k 4,4n -u"
@@ -213,8 +213,13 @@ log "INFO: bipupdate start..."
 # check dnslookup1.txt
 if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
 
-    # delete old repository
+    # work on a copy: the lists of this clone stay untouched
     rm -rf "$repo_dir" >/dev/null 2>&1
+    if ! { mkdir "$repo_dir" &&
+        cp -r "$script_dir/lst" "$script_dir/tools" "$repo_dir"/; }; then
+        log "ERROR: incomplete blackip clone -abort"
+        exit 1
+    fi
 
     # download geozones (optional)
     download_ipdeny() {
@@ -259,29 +264,10 @@ if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
         download_ipdeny
     fi
 
-    # download blackip
-    rm -f gitfolder.py
-    if ! $wget_opts https://raw.githubusercontent.com/maravento/vault/master/scripts/python/gitfolder.py -O gitfolder.py; then
-        log "PARTIAL: https://raw.githubusercontent.com/maravento/vault/master/scripts/python/gitfolder.py"
-        log "ERROR: gitfolder.py not available -abort"
-        exit 1
-    fi
-    log "SAVED: gitfolder.py"
-    chmod +x gitfolder.py
-    python3 gitfolder.py https://github.com/maravento/blackip/bipupdate || {
-        log "ERROR: gitfolder.py failed to clone bipupdate -abort"
+    cd "$repo_dir" || {
+        log "ERROR: cannot enter bipupdate path -abort"
         exit 1
     }
-    rm -f gitfolder.py
-    if [ -d "$repo_dir" ]; then
-        cd "$repo_dir" || {
-            log "ERROR: cannot enter bipupdate path -abort"
-            exit 1
-        }
-    else
-        log "ERROR: $(basename "$repo_dir") does not exist -abort"
-        exit 1
-    fi
 
     # downloading blocklists
     blips() {
@@ -299,7 +285,7 @@ if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
             *)   log "HTTP_ERROR: $http_code $source_url"; return 1 ;;
         esac
 
-        $wget_opts "$source_url" -O - 2>/dev/null | grep -E -o "([0-9]{1,3}\.){3}[0-9]{1,3}" | sort -u >> capture.txt
+        $wget_opts "$source_url" -O - 2>/dev/null | grep -E -o "([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2}\b)?" | sort -u >> capture.txt
         pipe_status=("${PIPESTATUS[@]}")
         if [ "${pipe_status[0]}" -ne 0 ] || [ "${pipe_status[1]}" -gt 1 ] ||
             [ "${pipe_status[2]}" -ne 0 ]; then
@@ -368,7 +354,7 @@ if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
         log "SAVED: $download_file"
         # extract
         if ! gunzip -c -f "$download_file" \
-             | grep -a -E -o "([0-9]{1,3}\.){3}[0-9]{1,3}" \
+             | grep -a -E -o "([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2}\b)?" \
              | sort -u >> capture.txt; then
             log "WARNING: cannot extract $download_file -alert"
             rm -f "$download_file"
@@ -404,7 +390,7 @@ if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
         log "SAVED: $download_file"
         # extract
         if ! unzip -p "$download_file" \
-             | grep -E -o "([0-9]{1,3}\.){3}[0-9]{1,3}" \
+             | grep -E -o "([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2}\b)?" \
              | sort -u >> capture.txt; then
             log "WARNING: cannot extract $download_file -alert"
             rm -f "$download_file"
@@ -438,7 +424,7 @@ if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
         log "SAVED: $download_file"
         # extract
         if ! unzip -p "$download_file" \
-             | grep -E -o "([0-9]{1,3}\.){3}[0-9]{1,3}" \
+             | grep -E -o "([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2}\b)?" \
              | sort -u >> capture.txt; then
             log "WARNING: cannot extract $download_file -alert"
             rm -f "$download_file"
@@ -458,6 +444,7 @@ if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
     # debug
     sed -r '
         /:/d
+        s/\/32$//
         /\/[0-9]*$/d
         /\.0\.0$/d
         s/^[[:space:]]*//
@@ -639,7 +626,15 @@ if [ -f "$acl_dir"/blackip.txt ]; then
     acl_backup="$acl_dir/blackip.txt.bak"
 fi
 restore_acl() {
-    [ -n "$acl_backup" ] || return 0
+    if [ -z "$acl_backup" ]; then
+        [ -e "$acl_dir"/blackip.txt ] || return 0
+        if sudo rm -f "$acl_dir"/blackip.txt && sudo bash -c 'squid -k reconfigure' >/dev/null 2>&1; then
+            log "INFO: partial blackip.txt removed -fixed"
+        else
+            log "WARNING: cannot roll back blackip.txt -alert"
+        fi
+        return 0
+    fi
     if sudo mv -f "$acl_backup" "$acl_dir"/blackip.txt && sudo bash -c 'squid -k reconfigure' >/dev/null 2>&1; then
         log "INFO: previous blackip.txt restored -fixed"
     else
