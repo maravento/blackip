@@ -124,16 +124,39 @@ check_internet() {
 check_ipv4_interfaces
 check_internet
 
+wget_opts='wget -q --no-check-certificate --retry-connrefused --timeout=10 --tries=4'
+lst_dir="$script_dir/../lst"
+
+# required lists: checked before any work starts
+# download bogons.txt
+if ! $wget_opts https://raw.githubusercontent.com/maravento/vault/master/acl/bogons.txt -O "$lst_dir/bogons.txt"; then
+    log "PARTIAL: https://raw.githubusercontent.com/maravento/vault/master/acl/bogons.txt"
+    log "ERROR: bogons.txt not available -abort"
+    exit 1
+fi
+log "SAVED: bogons.txt"
+# download dns.txt
+if ! $wget_opts https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt -O "$lst_dir/dns.txt"; then
+    log "PARTIAL: https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt"
+    log "ERROR: dns.txt not available -abort"
+    exit 1
+fi
+log "SAVED: dns.txt"
+for lst_file in "$lst_dir/bogons.txt" "$lst_dir/dns.txt"; do
+    if ! grep -q '^#\?[0-9]' "$lst_file"; then
+        log "ERROR: $(basename "$lst_file") is missing or empty -abort"
+        exit 1
+    fi
+done
+
 # ------------------------------------------------------------------------------
 # VARIABLES
 # ------------------------------------------------------------------------------
 
 cd "$script_dir" || { log "ERROR: cannot enter aipupdate path -abort"; exit 1; }
-lst_dir="$script_dir/../lst"
 allowip_file="$lst_dir/allowip.txt"
 acl_tmp="$allowip_file.tmp"
-wget_opts='wget -q --no-check-certificate --retry-connrefused --timeout=10 --tries=4'
-trap 'kill "${progress_pid:-}" 2>/dev/null; rm -f urls.txt out.txt progress.txt dnsplain.txt ianaok.txt aclnew.txt "$acl_tmp"; exit 130' INT TERM
+trap 'kill "${progress_pid:-}" 2>/dev/null; rm -f urls.txt out.txt progress.txt dnsplain.txt bogonsplain.txt bogonsok.txt aclnew.txt "$acl_tmp"; exit 130' INT TERM
 
 log "INFO: aipupdate start..."
 
@@ -201,35 +224,26 @@ if [ ! -s out.txt ]; then
     exit 1
 fi
 
-# download dns.txt
-if ! $wget_opts https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt -O "$lst_dir/dns.txt"; then
-    log "PARTIAL: https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt"
-    log "ERROR: dns.txt not available -abort"
+# Remove conflicts (bogons.txt, dns.txt)
+# keep only the ranges, including the commented ones
+if ! grep -oP '^#?\K[0-9.]+/[0-9]+$' "$lst_dir/bogons.txt" > bogonsplain.txt; then
+    log "ERROR: cannot read bogons.txt -abort"
     exit 1
 fi
-log "SAVED: dns.txt"
-
-# Remove conflicts (iana.txt, dns.txt)
-for lst_file in "$lst_dir/iana.txt" "$lst_dir/dns.txt"; do
-    if [ ! -s "$lst_file" ]; then
-        log "ERROR: $(basename "$lst_file") is missing or empty -abort"
-        exit 1
-    fi
-done
 
 if ! sed '/^#/d' "$lst_dir/dns.txt" > dnsplain.txt; then
     log "ERROR: cannot read dns.txt -abort"
     exit 1
 fi
 
-grepcidr -vf "$lst_dir/iana.txt" out.txt > ianaok.txt
+grepcidr -vf bogonsplain.txt out.txt > bogonsok.txt
 filter_rc=$?
 if [ "$filter_rc" -gt 1 ]; then
-    log "ERROR: cannot apply iana.txt exclusions -abort"
+    log "ERROR: cannot apply bogons.txt exclusions -abort"
     exit 1
 fi
 
-grep -vFxf dnsplain.txt ianaok.txt > aclnew.txt
+grep -vFxf dnsplain.txt bogonsok.txt > aclnew.txt
 filter_rc=$?
 if [ "$filter_rc" -gt 1 ]; then
     log "ERROR: cannot apply dns.txt exclusions -abort"
@@ -262,5 +276,5 @@ fi
 # ------------------------------------------------------------------------------
 
 log "INFO: allowip.txt updated"
-rm -f urls.txt out.txt progress.txt dnsplain.txt ianaok.txt aclnew.txt
+rm -f urls.txt out.txt progress.txt dnsplain.txt bogonsplain.txt bogonsok.txt aclnew.txt
 log "INFO: aipupdate done"

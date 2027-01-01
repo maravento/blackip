@@ -130,6 +130,31 @@ check_internet() {
 check_ipv4_interfaces
 check_internet
 
+wget_opts="wget -q --no-check-certificate --retry-connrefused --timeout=10 --tries=4"
+lst_dir="$script_dir/lst"
+
+# required lists: checked before any work starts
+# download bogons.txt
+if ! $wget_opts https://raw.githubusercontent.com/maravento/vault/master/acl/bogons.txt -O "$lst_dir/bogons.txt"; then
+    log "PARTIAL: https://raw.githubusercontent.com/maravento/vault/master/acl/bogons.txt"
+    log "ERROR: bogons.txt not available -abort"
+    exit 1
+fi
+log "SAVED: bogons.txt"
+# download dns.txt
+if ! $wget_opts https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt -O "$lst_dir/dns.txt"; then
+    log "PARTIAL: https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt"
+    log "ERROR: dns.txt not available -abort"
+    exit 1
+fi
+log "SAVED: dns.txt"
+for lst_file in "$lst_dir/bogons.txt" "$lst_dir/dns.txt"; do
+    if ! grep -q '^#\?[0-9]' "$lst_file"; then
+        log "ERROR: $(basename "$lst_file") is missing or empty -abort"
+        exit 1
+    fi
+done
+
 # ------------------------------------------------------------------------------
 # CHECKS
 # ------------------------------------------------------------------------------
@@ -193,8 +218,7 @@ repo_dir="$script_dir/tmp"
 # validation - one variable per thing validated; use directly with =~
 UH_IPV4='^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])$'
 sort_uniq="sort -t . -k 1,1n -k 2,2n -k 3,3n -k 4,4n -u"
-wget_opts="wget -q --no-check-certificate --retry-connrefused --timeout=10 --tries=4"
-trap 'kill "${progress_pid:-}" 2>/dev/null; rm -f blackip_preview.txt blackip_tmp.txt cleanip.txt outip.txt sqerror.txt; exit 130' INT TERM
+trap 'kill "${progress_pid:-}" 2>/dev/null; [[ . -ef "$script_dir" ]] && exit 130; rm -f blackip_preview.txt blackip_tmp.txt bogonsplain.txt cleanip.txt outip.txt sqerror.txt; exit 130' INT TERM
 # path_to_lst (Change it to the directory of your preference)
 acl_dir="/etc/squid/acl"
 if [ ! -d "$acl_dir" ]; then
@@ -220,6 +244,11 @@ if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
         log "ERROR: incomplete blackip clone -abort"
         exit 1
     fi
+
+    cd "$repo_dir" || {
+        log "ERROR: cannot enter bipupdate path -abort"
+        exit 1
+    }
 
     # download geozones (optional)
     download_ipdeny() {
@@ -263,11 +292,6 @@ if [ ! -e "$repo_dir"/dnslookup1.txt ]; then
     if [[ "$ipdeny_answer" =~ ^[Yy]([Ee][Ss])?$ ]]; then
         download_ipdeny
     fi
-
-    cd "$repo_dir" || {
-        log "ERROR: cannot enter bipupdate path -abort"
-        exit 1
-    }
 
     # downloading blocklists
     blips() {
@@ -680,30 +704,27 @@ if [ "${pipe_status[0]}" -ne 0 ] || [ "${pipe_status[1]}" -gt 1 ] ||
     log "ERROR: cannot normalize outip.txt -abort"
     exit 1
 fi
-# download dns.txt
-if ! $wget_opts https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt -O lst/dns.txt; then
-    log "PARTIAL: https://raw.githubusercontent.com/maravento/vault/master/acl/dns.txt"
-    log "ERROR: dns.txt not available -abort"
+# remove conflicts (bogons.txt, dns.txt)
+# keep only the ranges, including the commented ones
+if ! grep -oP '^#?\K[0-9.]+/[0-9]+$' "$lst_dir/bogons.txt" > bogonsplain.txt; then
+    log "ERROR: cannot read bogons.txt -abort"
     exit 1
 fi
-log "SAVED: dns.txt"
-
-# remove conflicts (iana.txt, dns.txt)
 dns_filter="$(mktemp)" || {
     log "ERROR: cannot create dns.txt filter -abort"
     exit 1
 }
-if ! sed '/^#/d' lst/dns.txt > "$dns_filter"; then
+if ! sed '/^#/d' "$lst_dir/dns.txt" > "$dns_filter"; then
     rm -f "$dns_filter"
     log "ERROR: cannot read dns.txt -abort"
     exit 1
 fi
-grepcidr -vf lst/iana.txt blackip_tmp.txt | grep -vFxf "$dns_filter" | $sort_uniq > blackip.txt
+grepcidr -vf bogonsplain.txt blackip_tmp.txt | grep -vFxf "$dns_filter" | $sort_uniq > blackip.txt
 pipe_status=("${PIPESTATUS[@]}")
-rm -f "$dns_filter"
+rm -f "$dns_filter" bogonsplain.txt
 if [ "${pipe_status[0]}" -gt 1 ] || [ "${pipe_status[1]}" -gt 1 ] ||
     [ "${pipe_status[2]}" -ne 0 ]; then
-    log "ERROR: cannot remove iana.txt and dns.txt conflicts -abort"
+    log "ERROR: cannot remove bogons.txt and dns.txt conflicts -abort"
     exit 1
 fi
 rm -f blackip_tmp.txt
